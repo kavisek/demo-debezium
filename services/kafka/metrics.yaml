@@ -1,0 +1,14 @@
+# Which Kafka broker metrics Prometheus collects, and their names.
+lowercaseOutputName: true
+includeObjectNames:
+- "kafka.server:type=BrokerTopicMetrics,*"
+- "kafka.log:type=Log,*"
+rules:
+- pattern: 'kafka.server<type=BrokerTopicMetrics, name=(MessagesIn|BytesIn|BytesOut)PerSec, topic=([^>]+)><>Count'
+  name: kafka_topic_$1_total
+  type: COUNTER
+  labels: {topic: "$2"}
+- pattern: 'kafka.log<type=Log, name=(LogEndOffset|LogStartOffset|Size), topic=([^,]+), partition=([^>]+)><>Value'
+  name: kafka_partition_$1
+  type: GAUGE
+  labels: {topic: "$2", partition: "$3"}

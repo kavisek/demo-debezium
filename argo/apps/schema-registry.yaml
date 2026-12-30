@@ -1,0 +1,23 @@
+# Schema Registry API at http://localhost:9011.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: schema-registry
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: http://argocd-gitserver.argocd.svc.cluster.local/repo.git
+    targetRevision: HEAD
+    path: services/schema-registry
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: debezium
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true

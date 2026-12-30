@@ -1,0 +1,24 @@
+# Which Debezium and Kafka Connect metrics Prometheus collects, and their names.
+lowercaseOutputName: true
+includeObjectNames:
+- "debezium.postgres:type=connector-metrics,*"
+- "kafka.connect:type=source-task-metrics,*"
+rules:
+# Counts since the connector started. context is snapshot or streaming.
+- pattern: 'debezium.postgres<type=connector-metrics, context=([^,]+), server=([^>]+)><>TotalNumberOf(Create|Update|Delete|Read)EventsSeen: (.+)'
+  name: debezium_events_total
+  type: COUNTER
+  labels: {context: "$1", server: "$2", operation: "$3"}
+- pattern: 'debezium.postgres<type=connector-metrics, context=([^,]+), server=([^>]+)><>NumberOfErroneousEvents: (.+)'
+  name: debezium_erroneous_events_total
+  type: COUNTER
+  labels: {context: "$1", server: "$2"}
+# -1 until the first event.
+- pattern: 'debezium.postgres<type=connector-metrics, context=([^,]+), server=([^>]+)><>(MilliSecondsBehindSource|MilliSecondsSinceLastEvent|Connected|QueueTotalCapacity|QueueRemainingCapacity): (.+)'
+  name: debezium_$3
+  type: GAUGE
+  labels: {context: "$1", server: "$2"}
+- pattern: 'kafka.connect<type=source-task-metrics, connector=([^,]+), task=([^>]+)><>source-record-write-total: (.+)'
+  name: kafka_connect_source_records_written_total
+  type: COUNTER
+  labels: {connector: "$1", task: "$2"}

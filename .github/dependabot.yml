@@ -1,0 +1,17 @@
+version: 2
+updates:
+- package-ecosystem: npm
+  directory: /portal
+  schedule:
+    interval: weekly
+  groups:
+    minor-and-patch:
+      update-types: [minor, patch]
+- package-ecosystem: uv
+  directory: /services/grafana/dashboards-as-code
+  schedule:
+    interval: weekly
+- package-ecosystem: docker
+  directories: [/portal, /services/debezium]
+  schedule:
+    interval: weekly

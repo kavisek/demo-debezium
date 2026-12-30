@@ -1,0 +1,51 @@
+# Kafka UI at http://localhost:9009 (kind maps 30009 to 9009). Shows topics,
+# messages, schemas, and connectors.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-ui
+spec:
+  type: NodePort
+  selector:
+    app: kafka-ui
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+    nodePort: 30009
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka-ui
+  template:
+    metadata:
+      labels:
+        app: kafka-ui
+    spec:
+      enableServiceLinks: false
+      containers:
+      - name: kafka-ui
+        image: ghcr.io/kafbat/kafka-ui:v1.5.1
+        env:
+        - {name: KAFKA_CLUSTERS_0_NAME, value: demo-debezium}
+        - {name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS, value: "kafka:9092"}
+        - {name: KAFKA_CLUSTERS_0_SCHEMAREGISTRY, value: "http://schema-registry:8081"}
+        - {name: KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME, value: debezium}
+        - {name: KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS, value: "http://debezium:8083"}
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 5
+        resources:
+          requests: {memory: 384Mi, cpu: 100m}
+          limits: {memory: 1Gi, cpu: "1"}

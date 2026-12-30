@@ -1,0 +1,52 @@
+# Writes random changes to the shipments table for most of every minute, so that
+# Debezium always has events to stream and the Grafana dashboard isn't empty.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sample-data
+spec:
+  schedule: "* * * * *"
+  # Set to true, and then run `make argo_deploy`, to stop the sample data.
+  suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      # The next run is a minute away, so don't retry.
+      backoffLimit: 0
+      activeDeadlineSeconds: 90
+      template:
+        metadata:
+          labels:
+            app: sample-data
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          containers:
+          - name: generate
+            # Already on the node, because the postgres app uses it.
+            image: quay.io/debezium/postgres:17
+            command: ["psql", "--quiet", "--set=ON_ERROR_STOP=1", "--file=/sql/generate.sql"]
+            env:
+            - {name: PGHOST, value: postgres}
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef: {name: postgres-credentials, key: POSTGRES_USER}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-credentials, key: POSTGRES_PASSWORD}
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef: {name: postgres-credentials, key: POSTGRES_DB}
+            resources:
+              requests: {memory: 32Mi, cpu: 10m}
+              limits: {memory: 128Mi, cpu: 250m}
+            volumeMounts:
+            - name: sql
+              mountPath: /sql
+          volumes:
+          - name: sql
+            configMap:
+              name: sample-data

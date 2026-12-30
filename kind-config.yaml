@@ -1,0 +1,72 @@
+# kind cluster: one control-plane and one worker. `make start` creates it from the
+# repo root, because the relative extraMounts path resolves against that directory.
+# Port mappings and mounts are fixed at creation. To change them, run `make stop`
+# and then `make start`, which deletes all data in the cluster.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: demo-debezium
+nodes:
+- role: control-plane
+  # Default node image for kind v0.32.0.
+  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  # NodePort = 30000 + (host port - 9000). 127.0.0.1 keeps the UIs off the LAN.
+  # Reserved ports are mapped so that adding those services doesn't need a new cluster.
+  extraPortMappings:
+  - containerPort: 30000    # Service portal
+    hostPort: 9000
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30001    # Argo CD
+    hostPort: 9001
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30002    # Harbor
+    hostPort: 9002
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30003    # Reserved for Airflow, not deployed
+    hostPort: 9003
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30004    # Grafana
+    hostPort: 9004
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30005    # Prometheus
+    hostPort: 9005
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30006    # Reserved for Traefik, not deployed
+    hostPort: 9006
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30007    # Reserved for the Traefik dashboard, not deployed
+    hostPort: 9007
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30009    # Kafka UI
+    hostPort: 9009
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30010    # Debezium (Kafka Connect) REST API
+    hostPort: 9010
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30011    # Schema Registry API
+    hostPort: 9011
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+- role: worker
+  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  extraMounts:
+  # Served to Argo CD by argo/gitserver.yaml.
+  - hostPath: .
+    containerPath: /repo
+    readOnly: true
+# Pull images in parallel. The default is one at a time, which makes the first
+# start much slower.
+kubeadmConfigPatches:
+- |
+  kind: KubeletConfiguration
+  serializeImagePulls: false
+  maxParallelImagePulls: 4

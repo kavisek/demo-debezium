@@ -1,0 +1,60 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+- job_name: prometheus
+  static_configs:
+  - targets: ["localhost:9090"]
+
+# State of Kubernetes objects: pod phase, restarts, node conditions.
+- job_name: kube-state-metrics
+  honor_labels: true    # keep its own namespace and pod labels
+  static_configs:
+  - targets: ["kube-state-metrics:8080"]
+
+# Kubelet and container (cAdvisor) metrics from every node.
+- job_name: kubelet
+  scheme: https
+  tls_config: &kubelet_tls
+    insecure_skip_verify: true    # kind's kubelet certificates are self-signed
+  authorization: &kubelet_auth
+    credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+  kubernetes_sd_configs:
+  - role: node
+
+- job_name: cadvisor
+  scheme: https
+  metrics_path: /metrics/cadvisor
+  tls_config: *kubelet_tls
+  authorization: *kubelet_auth
+  kubernetes_sd_configs:
+  - role: node
+
+# Any pod with the annotation prometheus.io/scrape: "true". Also reads
+# prometheus.io/port and prometheus.io/path (default /metrics).
+- job_name: pods
+  kubernetes_sd_configs:
+  - role: pod
+  relabel_configs:
+  - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+    action: keep
+    regex: "true"
+  # Pods that finished, such as Jobs, have nothing to scrape.
+  - source_labels: [__meta_kubernetes_pod_phase]
+    action: drop
+    regex: Succeeded|Failed
+  - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+    regex: (.+)
+    target_label: __metrics_path__
+  # One target per pod, whatever number of container ports it declares.
+  - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+    regex: (.+);(\d+)
+    replacement: $1:$2
+    target_label: __address__
+  - source_labels: [__meta_kubernetes_namespace]
+    target_label: namespace
+  - source_labels: [__meta_kubernetes_pod_name]
+    target_label: pod
+  - source_labels: [__meta_kubernetes_pod_label_app]
+    target_label: app
