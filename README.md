@@ -11,6 +11,7 @@ Before you begin, install the following tools:
 - [Docker Desktop](https://docs.docker.com/desktop/), with at least 12 GB of memory
 - [kind](https://kind.sigs.k8s.io/) 0.32.0 or later
 - [kubectl](https://kubernetes.io/docs/tasks/tools/)
+- Make, curl, and OpenSSL, which macOS and most Linux distributions include or package
 
 To start the cluster and stream your first change, do the following:
 
@@ -52,7 +53,7 @@ To start the cluster and stream your first change, do the following:
 
    To see the change events, open Kafka UI and go to the `postgres.public.shipments` topic.
 
-> **Caution:** The credentials in this repository are public defaults for local use only. Every port is bound to `127.0.0.1`. Don't use these settings on a shared cluster.
+> **Caution:** The credentials in this repository are public defaults for local use only. The cluster binds every port to `127.0.0.1`, but the Docker Compose stack doesn't. Don't use these settings on a shared cluster.
 
 The following image shows the service portal with every service running:
 
@@ -80,7 +81,11 @@ To see Debezium capture a change, do the following:
 
 ### Watch the Stream in Grafana
 
-The [Debezium and Kafka Streaming](http://localhost:9004/d/streaming) dashboard shows the events that Debezium captures, how far it lags behind PostgreSQL, and the messages in Kafka. Register the connector first, or the dashboard is empty.
+The [Debezium and Kafka Streaming](http://localhost:9004/d/streaming) dashboard shows the events that Debezium captures, how far it lags behind PostgreSQL, and the messages in Kafka. Grafana also opens it as the home page.
+
+The following image shows the dashboard while the sample data runs:
+
+![Grafana dashboard with the connector status, event counts, and lag, and charts of change events and Kafka messages per minute](images/streaming-dashboard.png)
 
 A CronJob, `sample-data`, writes random inserts, updates, and deletes to the `shipments` table every minute, so that there's always something to see. It changes only rows with an order ID from 900000, and keeps at most 200 of them. To stop it, set `suspend: true` in `services/sample-data/cronjob.yaml`, and then run `make argo_deploy`.
 
@@ -115,28 +120,30 @@ The command rebuilds the images, and Argo CD syncs every app from a new snapshot
 
 To add a service to the cluster, do the following:
 
-1. Put its manifests in `services/SERVICE_NAME`.
+1. Create a folder for the service in `services`, and put its manifests there.
 2. Copy a file in `argo/apps`, and then change its name, path, and namespace.
 3. If the service has a UI, add a port to `kind-config.yaml`, and then add a tile in `portal/app/services.ts` and a health check in `portal/app/api/status/route.ts`.
 4. Run `make deploy`. If you added a port, run `make stop` and `make start` instead, because port mappings are fixed when the cluster is created.
 
 ## Architecture
 
-The following diagram shows how a change moves from PostgreSQL to Kafka UI.
+The following diagram shows how a change moves from PostgreSQL to Kafka, and how you see it.
 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 40, "rankSpacing": 60}}}%%
 flowchart TD
-    user([Browser]):::entry -->|port 9000| portal[Service portal]:::service
-    user -->|port 9009| ui[Kafka UI]:::service
     subgraph cluster [kind cluster]
-        portal
-        ui
-        pg[(PostgreSQL)]:::data -->|changes| dbz[Debezium]:::service
-        dbz -->|Avro events| kafka[[Kafka]]:::data
+        job[Sample data]:::service -->|writes| pg[(PostgreSQL)]:::data
+        pg -->|changes| dbz[Debezium]:::service
         dbz -->|schemas| sr[Schema Registry]:::service
-        ui -->|reads| kafka
+        dbz -->|Avro events| kafka[[Kafka]]:::data
+        dbz -->|metrics| prom[(Prometheus)]:::data
+        kafka -->|metrics| prom
+        kafka -->|events| ui[Kafka UI]:::service
+        prom -->|queries| grafana[Grafana]:::service
     end
+    ui --> user([Browser]):::entry
+    grafana --> user
 
     classDef entry fill:#e8f0fe,stroke:#1a73e8,color:#174ea6,stroke-width:2px
     classDef service fill:#e6f4ea,stroke:#188038,color:#0d652d,stroke-width:2px
@@ -144,7 +151,9 @@ flowchart TD
     style cluster fill:none,stroke:#80868b,stroke-dasharray:4 4
 ```
 
-Argo CD deploys every service in the diagram, and also Harbor, Grafana, and Prometheus. Each service is an Argo CD `Application` in `argo/apps`. A git server in the cluster serves a snapshot of this repository to Argo CD, so no remote git host is involved.
+A CronJob writes sample changes to PostgreSQL. Debezium reads them, registers their schemas in Schema Registry, and writes an event for each change to Kafka. You read the events in Kafka UI. Prometheus collects metrics from Debezium and Kafka, and Grafana charts them.
+
+Argo CD deploys every service in the diagram, and also Harbor and the service portal. Each service is an Argo CD `Application` in `argo/apps`. A git server in the cluster serves a snapshot of your working tree to Argo CD, so no remote git host is involved.
 
 ## Commands
 
@@ -153,6 +162,7 @@ Argo CD deploys every service in the diagram, and also Harbor, Grafana, and Prom
 | `make start` | Creates the cluster, installs Argo CD, deploys the apps, and lists the ports |
 | `make stop` | Deletes the cluster and all data in it |
 | `make deploy` | Rebuilds the images and syncs every app |
+| `make argo_deploy` | Syncs every app without rebuilding the images |
 | `make status` | Lists the nodes, pods, and Argo CD applications |
 | `make ports` | Lists the services and their localhost ports |
 | `make connector` | Registers or updates the `shipments` connector |
@@ -161,6 +171,17 @@ Argo CD deploys every service in the diagram, and also Harbor, Grafana, and Prom
 | `make psql` | Opens a SQL shell in the source database |
 | `make compose_start` | Runs the original Docker Compose stack instead of the cluster. Its images are for Intel processors only |
 | `make compose_stop` | Stops the Docker Compose stack |
+
+## Configuration
+
+To change a setting, pass it to `make`, for example `make start HARBOR_PASSWORD=NEW_PASSWORD`.
+
+| Variable | Default | Description |
+|---|---|---|
+| `HARBOR_PASSWORD` | `harbor` | Password of the Harbor `admin` user. Harbor reads it only when you create the cluster. |
+| `ARGO_PASSWORD` | `argo` | Password of the Argo CD `argo` and `admin` users |
+| `ARGOCD_VERSION` | `v3.4.4` | Argo CD release to install |
+| `APP_TIMEOUT` | `900s` | How long to wait for the apps to be synced and healthy |
 
 ## Clean Up
 
@@ -179,6 +200,8 @@ make stop
 | `port is already allocated` from `make start` | Another cluster or container uses a port from 9000 to 9011. Run `docker ps` to find it, stop it, and then run `make start` again. |
 | A service is `not responding` in the port list | Run `make status`, and check the pods in that namespace. |
 | `make connector` can't connect | Debezium is still starting. Run `make ports`, and try again when `debezium` is active. |
+| The streaming dashboard has no events | Run `make connector`. Creating a new cluster removes the connector. |
+| `Address already in use` from a Kafka command in the `kafka` pod | The command inherits the metrics agent's port. Put `KAFKA_OPTS=` before the command. |
 
 ## Related Links
 
@@ -193,6 +216,7 @@ This project is licensed under the [MIT License](LICENSE).
 ## References
 
 - [Debezium connector for PostgreSQL](https://debezium.io/documentation/reference/stable/connectors/postgresql.html): how the connector takes snapshots and streams changes
+- [Monitoring Debezium](https://debezium.io/documentation/reference/stable/operations/monitoring.html): the metrics behind the streaming dashboard
 - [Cluster bootstrapping](https://argo-cd.readthedocs.io/en/stable/operator-manual/cluster-bootstrapping/): the app-of-apps pattern that deploys the services
 - [Configuring Debezium to capture PostgreSQL changes with Docker Compose](https://medium.com/event-driven-utopia/configuring-debezium-to-capture-postgresql-changes-with-docker-compose-224742ca5372): the article that the Docker Compose stack is based on
 - [Multiple PostgreSQL database creation in a Docker Compose file](https://stackoverflow.com/questions/59466243/multiple-postgresql-database-creation-in-a-docker-compose-file): how initialization scripts create databases
