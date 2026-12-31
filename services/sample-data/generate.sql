@@ -8,14 +8,28 @@ DECLARE
     stop_at  CONSTANT timestamptz := clock_timestamp() + interval '50 seconds';
     -- Some minutes are busier than others.
     pace     CONSTANT int := 1 + floor(random() * 5);
+    total    int;
+    filling  boolean;
     new_rows int;
+    old_rows int;
 BEGIN
     WHILE clock_timestamp() < stop_at LOOP
-        new_rows := floor(random() * (pace + 1));
-        -- An occasional burst makes a visible spike.
-        IF random() < 0.04 THEN
-            new_rows := new_rows + 10 + floor(random() * 20);
+        -- The table fills for two minutes and then drains for two, so that creates and
+        -- deletes look different on the dashboard.
+        filling := extract(epoch FROM clock_timestamp())::bigint % 240 < 120;
+        SELECT count(*) INTO total FROM shipments WHERE order_id >= 900000;
+        IF filling THEN
+            new_rows := 1 + floor(random() * (pace + 1));
+            old_rows := floor(random() * 2);
+            -- An occasional burst makes a visible spike.
+            IF random() < 0.04 THEN
+                new_rows := new_rows + 10 + floor(random() * 20);
+            END IF;
+        ELSE
+            new_rows := floor(random() * 2);
+            old_rows := 1 + floor(random() * (pace + 1));
         END IF;
+        new_rows := least(new_rows, max_rows - total);
 
         INSERT INTO shipments (order_id, origin, destination)
         SELECT 900000 + floor(random() * 100000)::bigint,
@@ -31,19 +45,12 @@ BEGIN
             WHERE order_id >= 900000 AND status <> 'delivered'
             ORDER BY random() LIMIT floor(random() * (pace + 2))::int);
 
-        -- Remove some delivered shipments.
-        DELETE FROM shipments
-        WHERE shipment_id IN (
-            SELECT shipment_id FROM shipments
-            WHERE order_id >= 900000 AND status = 'delivered'
-            ORDER BY random() LIMIT floor(random() * pace)::int);
-
-        -- Keep the table small, however long the cluster runs.
+        -- Remove delivered shipments first.
         DELETE FROM shipments
         WHERE shipment_id IN (
             SELECT shipment_id FROM shipments
             WHERE order_id >= 900000
-            ORDER BY shipment_id DESC OFFSET max_rows);
+            ORDER BY status = 'delivered' DESC, random() LIMIT old_rows);
 
         COMMIT;
         PERFORM pg_sleep(0.5 + random());
