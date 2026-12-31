@@ -15,3 +15,6 @@ updates:
   directories: [/portal, /services/debezium]
   schedule:
     interval: weekly
+  ignore:
+  # Built locally and never pushed to a registry, so there's nothing to look up.
+  - dependency-name: "demo-debezium/*"
